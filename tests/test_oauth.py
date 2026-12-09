@@ -45,7 +45,7 @@ REMOTE_CONFIG = ProductConfig(
 def metadata_payload(
     *,
     token_endpoint: str = "http://localhost:5710/v1/app/auth/cli/token",
-    authorization_endpoint: str = "http://localhost:5800/cli/authorize",
+    authorization_endpoint: str = "http://localhost:5800/oauth/authorize",
 ) -> dict[str, object]:
     return {
         "issuer": "http://localhost:5710/v1/app",
@@ -80,7 +80,7 @@ def test_pkce_pair_is_s256_of_the_verifier() -> None:
 
 def test_authorize_url_carries_the_pkce_parameters() -> None:
     url = build_authorize_url(
-        "http://localhost:5800/cli/authorize",
+        "http://localhost:5800/oauth/authorize",
         client_id=client_id_for(LOCAL_CONFIG),
         redirect_uri="http://127.0.0.1:41234/callback",
         code_challenge="challenge",
@@ -95,7 +95,7 @@ def test_authorize_url_carries_the_pkce_parameters() -> None:
     assert query["state"] == ["state-value"]
 
     with_query = build_authorize_url(
-        "http://localhost:5800/cli/authorize?next=1",
+        "http://localhost:5800/oauth/authorize?next=1",
         client_id="nulara-cli",
         redirect_uri="http://127.0.0.1:1/callback",
         code_challenge="c",
@@ -113,14 +113,14 @@ def test_metadata_requires_the_token_endpoint_to_match_the_api_origin() -> None:
 def test_metadata_rejects_a_plain_http_consent_page_off_loopback() -> None:
     payload = metadata_payload(
         token_endpoint="https://api.example.test/v1/app/auth/cli/token",
-        authorization_endpoint="http://app.example.test/cli/authorize",
+        authorization_endpoint="http://app.example.test/oauth/authorize",
     )
     with pytest.raises(AuthenticationError, match="plain HTTP"):
         fetch_metadata(REMOTE_CONFIG, transport=metadata_transport(payload))
 
     relative = metadata_payload(
         token_endpoint="https://api.example.test/v1/app/auth/cli/token",
-        authorization_endpoint="/cli/authorize",
+        authorization_endpoint="/oauth/authorize",
     )
     with pytest.raises(AuthenticationError, match="absolute http"):
         fetch_metadata(REMOTE_CONFIG, transport=metadata_transport(relative))
@@ -133,7 +133,7 @@ def test_metadata_reports_unusable_documents() -> None:
         fetch_metadata(
             LOCAL_CONFIG,
             transport=metadata_transport(
-                {"authorization_endpoint": "http://localhost:5800/cli/authorize"}
+                {"authorization_endpoint": "http://localhost:5800/oauth/authorize"}
             ),
         )
     with pytest.raises(CliError, match="Invalid CLI login metadata"):
@@ -289,7 +289,7 @@ def test_await_authorization_code_accepts_the_matching_state() -> None:
         ).start()
 
     code, redirect_uri = await_authorization_code(
-        "http://localhost:5800/cli/authorize",
+        "http://localhost:5800/oauth/authorize",
         client_id="nulara-cli",
         code_challenge="challenge",
         open_browser=False,
@@ -302,7 +302,7 @@ def test_await_authorization_code_accepts_the_matching_state() -> None:
     assert redirect_uri.endswith("/callback")
     # The browser is bounced back to the product page, never left on loopback.
     assert captured_bounces == [
-        (302, "http://localhost:5800/cli/authorize?result=granted")
+        (302, "http://localhost:5800/oauth/authorize?result=granted")
     ]
 
 
@@ -327,7 +327,7 @@ def test_await_authorization_code_rejects_bad_redirects(
 
     with pytest.raises(AuthenticationError, match=message):
         await_authorization_code(
-            "http://localhost:5800/cli/authorize",
+            "http://localhost:5800/oauth/authorize",
             client_id="nulara-cli",
             code_challenge="challenge",
             open_browser=False,
@@ -335,7 +335,7 @@ def test_await_authorization_code_rejects_bad_redirects(
             announce=announce,
         )
 
-    bounced_to = f"http://localhost:5800/cli/authorize?result={bounce_result}"
+    bounced_to = f"http://localhost:5800/oauth/authorize?result={bounce_result}"
     assert captured_bounces == [(302, bounced_to)]
 
 
@@ -351,7 +351,7 @@ def test_await_authorization_code_ignores_unrelated_paths_and_times_out() -> Non
 
     with pytest.raises(AuthenticationError, match="Timed out"):
         await_authorization_code(
-            "http://localhost:5800/cli/authorize",
+            "http://localhost:5800/oauth/authorize",
             client_id="nulara-cli",
             code_challenge="challenge",
             open_browser=False,
@@ -374,7 +374,7 @@ def test_await_authorization_code_times_out_despite_an_idle_connection() -> None
     def login() -> None:
         try:
             await_authorization_code(
-                "http://localhost:5800/cli/authorize",
+                "http://localhost:5800/oauth/authorize",
                 client_id="nulara-cli",
                 code_challenge="challenge",
                 open_browser=False,
@@ -415,7 +415,7 @@ def test_bind_loopback_callback_serves_on_a_loopback_literal() -> None:
 def test_metadata_rejects_a_consent_page_on_an_unrelated_domain() -> None:
     payload = metadata_payload(
         token_endpoint="https://api.example.test/v1/app/auth/cli/token",
-        authorization_endpoint="https://phishing.evil.test/cli/authorize",
+        authorization_endpoint="https://phishing.evil.test/oauth/authorize",
     )
     with pytest.raises(AuthenticationError, match="same domain as the API"):
         fetch_metadata(REMOTE_CONFIG, transport=metadata_transport(payload))
@@ -424,7 +424,7 @@ def test_metadata_rejects_a_consent_page_on_an_unrelated_domain() -> None:
 def test_metadata_accepts_a_sibling_consent_host() -> None:
     payload = metadata_payload(
         token_endpoint="https://api.example.test/v1/app/auth/cli/token",
-        authorization_endpoint="https://app.example.test/cli/authorize",
+        authorization_endpoint="https://app.example.test/oauth/authorize",
     )
     assert fetch_metadata(REMOTE_CONFIG, transport=metadata_transport(payload))
 

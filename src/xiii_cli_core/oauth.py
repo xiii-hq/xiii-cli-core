@@ -50,10 +50,19 @@ DEVICE_DEFAULT_INTERVAL = 5.0
 DEVICE_SLOW_DOWN_INCREMENT = 5.0
 # Only used when the server omits expires_in; it mirrors CLI_DEVICE_CODE_TTL.
 DEVICE_DEFAULT_EXPIRES_IN = 600
-DEVICE_PENDING_DETAIL = "CLI_AUTH_DEVICE_PENDING"
-DEVICE_SLOW_DOWN_DETAIL = "CLI_AUTH_DEVICE_SLOW_DOWN"
-DEVICE_DENIED_DETAIL = "CLI_AUTH_DEVICE_DENIED"
-DEVICE_EXPIRED_DETAIL = "CLI_AUTH_DEVICE_EXPIRED"
+# RFC 8628 §3.5: the token endpoint's ``error`` values for the device poll.
+DEVICE_PENDING_ERROR = "authorization_pending"
+DEVICE_SLOW_DOWN_ERROR = "slow_down"
+DEVICE_DENIED_ERROR = "access_denied"
+DEVICE_EXPIRED_ERROR = "expired_token"
+# Servers from before the RFC 6749 §5.2 error shape named the poll state only
+# in ``detail``, with the app's own code.
+_LEGACY_DEVICE_ERRORS = {
+    "CLI_AUTH_DEVICE_PENDING": DEVICE_PENDING_ERROR,
+    "CLI_AUTH_DEVICE_SLOW_DOWN": DEVICE_SLOW_DOWN_ERROR,
+    "CLI_AUTH_DEVICE_DENIED": DEVICE_DENIED_ERROR,
+    "CLI_AUTH_DEVICE_EXPIRED": DEVICE_EXPIRED_ERROR,
+}
 # RFC 8252 §7.3: do not assume the device supports a particular IP version, try
 # both loopback literals and use whichever binds. IPv4 first because it is the
 # more widely reachable of the two from a browser on the same host.
@@ -475,6 +484,24 @@ def _detail(response: httpx.Response) -> str:
     return str(payload)[:200]
 
 
+def _oauth_error(response: httpx.Response) -> str | None:
+    """The RFC 6749 §5.2 ``error`` code of a rejected token request, if any.
+
+    A server that predates that shape sends only ``detail``; its device-poll
+    codes are read as the standard ones they stand for.
+    """
+    try:
+        payload = response.json()
+    except ValueError:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    if isinstance(error := payload.get("error"), str):
+        return error
+    detail = payload.get("detail")
+    return _LEGACY_DEVICE_ERRORS.get(detail) if isinstance(detail, str) else None
+
+
 def await_authorization_code(
     authorization_endpoint: str,
     *,
@@ -634,20 +661,20 @@ def poll_device_token(
                 raise CliError(f"Device login failed: {exc}") from exc
             if not response.is_error:
                 return _login_result(response)
-            detail = _detail(response)
-            if detail == DEVICE_SLOW_DOWN_DETAIL:
+            error = _oauth_error(response)
+            if error == DEVICE_SLOW_DOWN_ERROR:
                 interval += DEVICE_SLOW_DOWN_INCREMENT
                 continue
-            if detail == DEVICE_PENDING_DETAIL or response.status_code == 429:
+            if error == DEVICE_PENDING_ERROR or response.status_code == 429:
                 continue
-            if detail == DEVICE_DENIED_DETAIL:
+            if error == DEVICE_DENIED_ERROR:
                 raise AuthenticationError("Consent was not granted (access_denied)")
-            if detail == DEVICE_EXPIRED_DETAIL:
+            if error == DEVICE_EXPIRED_ERROR:
                 raise AuthenticationError(
                     "The device login expired before it was approved"
                 )
             raise AuthenticationError(
-                f"Device login rejected ({response.status_code}: {detail})"
+                f"Device login rejected ({response.status_code}: {_detail(response)})"
             )
     raise AuthenticationError("The device login expired before it was approved")
 

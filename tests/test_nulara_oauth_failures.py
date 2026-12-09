@@ -30,7 +30,7 @@ def config(tmp_path, monkeypatch):
 
 def metadata(config):
     return {
-        "authorization_endpoint": "https://app.nulara.example/cli/authorize",
+        "authorization_endpoint": "https://app.nulara.example/oauth/authorize",
         "token_endpoint": config.base_url + "/auth/cli/token",
         "device_authorization_endpoint": config.base_url + "/auth/cli/device",
     }
@@ -63,7 +63,7 @@ def test_pkce_verifier_matches_public_challenge_and_query():
     ).decode().rstrip("=")
     assert len(verifier) >= 43
     url = o.build_authorize_url(
-        "https://app.nulara.example/cli/authorize?locale=en",
+        "https://app.nulara.example/oauth/authorize?locale=en",
         client_id="nulara-cli",
         redirect_uri="http://127.0.0.1:49152/callback",
         code_challenge=challenge,
@@ -78,7 +78,7 @@ def test_pkce_verifier_matches_public_challenge_and_query():
 
 @pytest.mark.parametrize(
     "body",
-    [[], {}, {"authorization_endpoint": "https://app.nulara.example/cli/authorize"}],
+    [[], {}, {"authorization_endpoint": "https://app.nulara.example/oauth/authorize"}],
 )
 def test_unusable_discovery_document(config, body):
     with pytest.raises(CliError, match="metadata"):
@@ -218,21 +218,21 @@ def test_device_response_requires_all_codes_and_page(config, missing):
 
 
 @pytest.mark.parametrize(
-    "detail,match",
+    "error,match",
     [
-        (o.DEVICE_DENIED_DETAIL, "access_denied"),
-        (o.DEVICE_EXPIRED_DETAIL, "expired"),
+        (o.DEVICE_DENIED_ERROR, "access_denied"),
+        (o.DEVICE_EXPIRED_ERROR, "expired"),
         ("unexpected", "rejected"),
     ],
 )
-def test_polling_stops_on_terminal_errors(config, detail, match):
+def test_polling_stops_on_terminal_errors(config, error, match):
     with pytest.raises(AuthenticationError, match=match):
         o.poll_device_token(
             config,
             token_endpoint=metadata(config)["token_endpoint"],
             authorization=authorization(),
             transport=httpx.MockTransport(
-                lambda _: httpx.Response(400, json={"detail": detail})
+                lambda _: httpx.Response(400, json={"error": error})
             ),
             sleep=lambda _: None,
         )
@@ -361,7 +361,7 @@ def test_callback_http_request_returns_consent_result(query, result):
         (o._CallbackHandler,),
         {
             "expected_state": "expected",
-            "consent_url": "https://app.nulara.example/cli/authorize?locale=en",
+            "consent_url": "https://app.nulara.example/oauth/authorize?locale=en",
             "result": state,
         },
     )
@@ -454,7 +454,7 @@ def test_browser_callback_wait_closes_listener_on_every_outcome(monkeypatch, out
     monkeypatch.setattr(o.webbrowser, "open", opened.append)
     if outcome == "success":
         assert o.await_authorization_code(
-            "https://app.nulara.example/cli/authorize",
+            "https://app.nulara.example/oauth/authorize",
             client_id="nulara-cli",
             code_challenge="synthetic-challenge",
             announce=announce,
@@ -465,7 +465,7 @@ def test_browser_callback_wait_closes_listener_on_every_outcome(monkeypatch, out
             match="Timed out" if outcome == "timeout" else "not granted",
         ):
             o.await_authorization_code(
-                "https://app.nulara.example/cli/authorize",
+                "https://app.nulara.example/oauth/authorize",
                 client_id="nulara-cli",
                 code_challenge="synthetic-challenge",
                 announce=announce,

@@ -160,7 +160,7 @@ def test_browser_login_stores_token_and_verifies_it(cli_mocks, monkeypatch) -> N
     def fake_browser_login(config, *, open_browser, timeout_seconds, announce):
         assert open_browser is False
         assert timeout_seconds == 12.0
-        announce("https://app.example.test/cli/authorize?state=x")
+        announce("https://app.example.test/oauth/authorize?state=x")
         return LoginResult(
             token="nulara_sk_browser",
             token_prefix="nulara_sk",
@@ -184,7 +184,7 @@ def test_browser_login_stores_token_and_verifies_it(cli_mocks, monkeypatch) -> N
         "refresh_token": "nulara_rt_browser",
         "access_expires_at": 4_600.0,
     }
-    assert any("cli/authorize" in line for line in announced)
+    assert any("oauth/authorize" in line for line in announced)
     assert any("Authenticated" in line for line in announced)
 
 

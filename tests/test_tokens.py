@@ -32,7 +32,7 @@ WORKSPACE = WorkspaceRef("workspace-one", "Workspace one")
 NOW = 10_000.0
 METADATA = {
     "issuer": CONFIG.base_url,
-    "authorization_endpoint": "http://localhost:5700/cli/authorize",
+    "authorization_endpoint": "http://localhost:5700/oauth/authorize",
     "token_endpoint": f"{CONFIG.base_url}/auth/cli/token",
 }
 

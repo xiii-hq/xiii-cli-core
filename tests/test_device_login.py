@@ -47,10 +47,15 @@ def device_payload(**overrides: object) -> dict[str, object]:
     }
 
 
+def token_error(error: str, code: str) -> dict[str, str]:
+    """A token-endpoint rejection as the server sends it (RFC 6749 §5.2)."""
+    return {"error": error, "error_description": code, "detail": code}
+
+
 def metadata_payload(**overrides: object) -> dict[str, object]:
     return {
         "issuer": "http://localhost:5710/v1/app",
-        "authorization_endpoint": "http://localhost:5800/cli/authorize",
+        "authorization_endpoint": "http://localhost:5800/oauth/authorize",
         "device_authorization_endpoint": DEVICE_ENDPOINT,
         "token_endpoint": TOKEN_ENDPOINT,
         "code_challenge_methods_supported": ["S256"],
@@ -221,7 +226,9 @@ def test_request_device_authorization_wraps_a_transport_failure() -> None:
 
 def test_polling_keeps_going_while_pending_then_returns_the_token() -> None:
     answers = [
-        httpx.Response(400, json={"detail": "CLI_AUTH_DEVICE_PENDING"}),
+        httpx.Response(
+            400, json=token_error("authorization_pending", "CLI_AUTH_DEVICE_PENDING")
+        ),
         httpx.Response(429, json={"detail": "RATE_LIMITED"}),
         httpx.Response(
             200,
@@ -258,7 +265,7 @@ def test_polling_keeps_going_while_pending_then_returns_the_token() -> None:
 def test_slow_down_widens_the_interval_the_client_waits() -> None:
     # RFC 8628 §3.5: the client obeys the widened interval rather than hammering.
     answers = [
-        httpx.Response(400, json={"detail": "CLI_AUTH_DEVICE_SLOW_DOWN"}),
+        httpx.Response(400, json=token_error("slow_down", "CLI_AUTH_DEVICE_SLOW_DOWN")),
         httpx.Response(
             200,
             json={
@@ -282,24 +289,83 @@ def test_slow_down_widens_the_interval_the_client_waits() -> None:
 
 
 @pytest.mark.parametrize(
-    ("detail", "match"),
+    ("body", "match"),
     [
-        ("CLI_AUTH_DEVICE_DENIED", "not granted"),
-        ("CLI_AUTH_DEVICE_EXPIRED", "expired"),
-        ("CLI_AUTH_GRANT_INVALID", "Device login rejected"),
+        (token_error("access_denied", "CLI_AUTH_DEVICE_DENIED"), "not granted"),
+        (token_error("expired_token", "CLI_AUTH_DEVICE_EXPIRED"), "expired"),
+        (
+            token_error("invalid_grant", "CLI_AUTH_GRANT_INVALID"),
+            r"Device login rejected \(400: CLI_AUTH_GRANT_INVALID\)",
+        ),
+        # A generic OAuth server names the state only in ``error``.
+        ({"error": "access_denied"}, "not granted"),
+        # A server from before the RFC 6749 error shape names it only in detail.
+        ({"detail": "CLI_AUTH_DEVICE_DENIED"}, "not granted"),
+        ({"detail": "CLI_AUTH_DEVICE_EXPIRED"}, "expired"),
     ],
 )
-def test_polling_stops_on_a_terminal_answer(detail: str, match: str) -> None:
+def test_polling_stops_on_a_terminal_answer(body: dict[str, str], match: str) -> None:
     with pytest.raises(AuthenticationError, match=match):
         poll_device_token(
             LOCAL_CONFIG,
             token_endpoint=TOKEN_ENDPOINT,
             authorization=authorization(),
-            transport=httpx.MockTransport(
-                lambda _: httpx.Response(400, json={"detail": detail})
-            ),
+            transport=httpx.MockTransport(lambda _: httpx.Response(400, json=body)),
             sleep=lambda _: None,
         )
+
+
+def test_polling_reads_the_standard_error_before_the_app_code() -> None:
+    # ``error`` decides; a ``detail`` that disagrees does not end the wait.
+    answers = [
+        httpx.Response(
+            400,
+            json={"error": "authorization_pending", "detail": "CLI_AUTH_DEVICE_DENIED"},
+        ),
+        httpx.Response(
+            200,
+            json={
+                "access_token": "nulara_sk_ok",
+                "workspace_id": "01a061db-5513-70f1-8f7e-000000000001",
+            },
+        ),
+    ]
+
+    result = poll_device_token(
+        LOCAL_CONFIG,
+        token_endpoint=TOKEN_ENDPOINT,
+        authorization=authorization(),
+        transport=httpx.MockTransport(lambda _: answers.pop(0)),
+        sleep=lambda _: None,
+    )
+
+    assert result.token == "nulara_sk_ok"
+
+
+def test_polling_still_understands_a_server_without_the_standard_error() -> None:
+    answers = [
+        httpx.Response(400, json={"detail": "CLI_AUTH_DEVICE_SLOW_DOWN"}),
+        httpx.Response(400, json={"detail": "CLI_AUTH_DEVICE_PENDING"}),
+        httpx.Response(
+            200,
+            json={
+                "access_token": "nulara_sk_ok",
+                "workspace_id": "01a061db-5513-70f1-8f7e-000000000001",
+            },
+        ),
+    ]
+    waits: list[float] = []
+
+    result = poll_device_token(
+        LOCAL_CONFIG,
+        token_endpoint=TOKEN_ENDPOINT,
+        authorization=authorization(interval=5),
+        transport=httpx.MockTransport(lambda _: answers.pop(0)),
+        sleep=waits.append,
+    )
+
+    assert result.token == "nulara_sk_ok"
+    assert waits == [5.0, 10.0, 10.0]
 
 
 def test_polling_gives_up_when_the_code_lifetime_is_over() -> None:
@@ -310,7 +376,10 @@ def test_polling_gives_up_when_the_code_lifetime_is_over() -> None:
             authorization=authorization(expires_in=0),
             transport=httpx.MockTransport(
                 lambda _: httpx.Response(
-                    400, json={"detail": "CLI_AUTH_DEVICE_PENDING"}
+                    400,
+                    json=token_error(
+                        "authorization_pending", "CLI_AUTH_DEVICE_PENDING"
+                    ),
                 )
             ),
             sleep=lambda _: None,

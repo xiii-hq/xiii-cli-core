@@ -109,7 +109,7 @@ def test_nulara_device_login_rejects_invalid_token_json_after_consent():
             return httpx.Response(
                 200,
                 json={
-                    "authorization_endpoint": "http://localhost:5700/cli/authorize",
+                    "authorization_endpoint": "http://localhost:5700/oauth/authorize",
                     "token_endpoint": TOKEN_ENDPOINT,
                     "device_authorization_endpoint": DEVICE_ENDPOINT,
                 },
@@ -139,7 +139,7 @@ def test_nulara_device_login_preserves_workspace_and_poll_backoff():
             return httpx.Response(
                 200,
                 json={
-                    "authorization_endpoint": "http://localhost:5700/cli/authorize",
+                    "authorization_endpoint": "http://localhost:5700/oauth/authorize",
                     "token_endpoint": TOKEN_ENDPOINT,
                     "device_authorization_endpoint": DEVICE_ENDPOINT,
                 },

@@ -1,6 +1,8 @@
 import os
 import sys
 import tempfile
+from dataclasses import dataclass
+from importlib.resources.abc import Traversable
 from pathlib import Path
 from typing import Annotated
 
@@ -14,19 +16,46 @@ from xiii_cli_core.render import render_json
 console = Console()
 
 
+@dataclass(frozen=True)
+class CodingAgent:
+    """A coding agent that reads skills from `<home or project>/<skills_dir>/`."""
+
+    command: str
+    display_name: str
+    skills_dir: str
+
+
+# Both read the same SKILL.md format (`name` and `description` frontmatter).
+CODING_AGENTS = (
+    CodingAgent("claude-code", "Claude Code", ".claude/skills"),
+    CodingAgent("codex", "Codex", ".agents/skills"),
+)
+
+
 def register_skill_commands(app: App, product: Product) -> None:
-    """`claude-code install|show` for the skill an entrypoint ships, if any.
+    """`<agent> install|show` per coding agent for the skill an entrypoint ships.
 
     Not under `agent`: that group runs the workspace agent.
     """
     if product.skill is None:
         return
-    skill = product.skill
+    for agent in CODING_AGENTS:
+        _register_agent_commands(app, product, product.skill, agent)
+
+
+def _register_agent_commands(
+    app: App, product: Product, skill: Traversable, agent: CodingAgent
+) -> None:
     group = app.command(
-        App(name="claude-code", help="Set up Claude Code to work with this CLI.")
+        App(
+            name=agent.command,
+            help=f"Set up {agent.display_name} to work with this CLI.",
+        )
     )
 
-    @group.command
+    @group.command(
+        help=f"Install the skill that teaches {agent.display_name} to use this CLI."
+    )
     def install(
         *,
         project: Annotated[
@@ -34,8 +63,8 @@ def register_skill_commands(app: App, product: Product) -> None:
             Parameter(
                 negative=(),
                 help=(
-                    "Install into .claude/skills/ of the current directory, for "
-                    "everyone working in it, instead of ~/.claude/skills/."
+                    f"Install into {agent.skills_dir}/ of the current directory, "
+                    f"for everyone working in it, instead of ~/{agent.skills_dir}/."
                 ),
             ),
         ] = False,
@@ -48,9 +77,8 @@ def register_skill_commands(app: App, product: Product) -> None:
             Parameter(name="--json", negative=(), help="Print the result as JSON."),
         ] = False,
     ) -> None:
-        """Install the skill that teaches Claude Code to use this CLI."""
         base = Path.cwd() if project else Path.home()
-        target = base / ".claude" / "skills" / product.name / "SKILL.md"
+        target = base / agent.skills_dir / product.name / "SKILL.md"
         status = install_skill(skill.read_text(encoding="utf-8"), target, force=force)
         if json_output:
             render_json({"status": status, "path": str(target)})

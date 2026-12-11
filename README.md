@@ -3,7 +3,7 @@
 The product-neutral core of the XIII product command-line tools: browser and
 device login with keyring storage, workspaces, the typed commands generated
 from a product's OpenAPI document, the raw `api` escape hatch, `agent run`,
-`describe`, `doctor` and the Claude Code skill installer.
+`describe`, `doctor` and the skill installer for Claude Code and Codex.
 
 This package has no command of its own; it is installed with a product CLI.
 

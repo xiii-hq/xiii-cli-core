@@ -61,10 +61,13 @@ jobs:
           (cd dist && shasum -a 256 xiii_cli_core-* > ../evidence/SHA256SUMS)
 
       # A library has no command to run; importing the installed wheel in a
-      # fresh environment proves it carries every module it needs.
+      # fresh environment proves it carries every module it needs. A consumer
+      # installs the evidence without this checkout's [tool.uv] settings, which
+      # uv pip would otherwise read from pyproject.toml.
       - name: Smoke the wheel installed offline from verified hashes
         env:
           UV_CACHE_DIR: ${{ runner.temp }}/install-cache
+          UV_NO_CONFIG: "1"
         run: |
           uv pip install --require-hashes --only-binary :all: \
             --python 3.14 \
